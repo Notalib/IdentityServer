@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Decide which upstream IdentityServer releases need a -nota build.
+"""Decide which upstream IdentityServer releases need a Nota build.
 
 Rule, per major.minor line (>= MIN_LINE):
-  * if the line already has -nota builds, build every stable upstream release
-    newer than the newest -nota build;
+  * if the line already has Nota builds, build every stable upstream release
+    newer than the newest Nota build;
   * otherwise build only the newest stable upstream release of that line.
 
 Usage: discover.py <upstream-tags-file> <existing-tags-file>
@@ -17,7 +17,8 @@ from collections import defaultdict
 
 MIN_LINE = (7, 4)
 UPSTREAM_RE = re.compile(r"^is-(\d+)\.(\d+)\.(\d+)$")
-NOTA_RE = re.compile(r"^is-(\d+)\.(\d+)\.(\d+)-nota(?:\.\d+)?$")
+# is-X.Y.Z.N-nota, plus the older is-X.Y.Z-nota and is-X.Y.Z-nota.N tags.
+NOTA_RE = re.compile(r"^is-(\d+)\.(\d+)\.(\d+)(?:\.\d+-nota|-nota(?:\.\d+)?)$")
 
 
 def parse(path, pattern):

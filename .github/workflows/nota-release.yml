@@ -1,20 +1,18 @@
 # Builds Duende IdentityServer packages with Nota's in-house patches applied
-# (.github/nota/patches) and publishes them to GitHub Packages as X.Y.Z-nota.
+# (.github/nota/patches) and publishes them to GitHub Packages as X.Y.Z.N
+# (N = Nota build number, so it sorts above upstream X.Y.Z and below X.Y.Z+1).
 # See .github/nota/README.md.
 
 name: nota/identity-server-release
 
 on:
   schedule:
-    - cron: '23 4 * * *'
+    # Hourly, so a patched build exists soon after an upstream release.
+    - cron: '23 * * * *'
   workflow_dispatch:
     inputs:
       version:
         description: 'Upstream version (X.Y.Z) to build. Empty = auto-detect new releases.'
-        type: string
-        required: false
-      revision:
-        description: 'Rebuild number for an already-built version (1 = X.Y.Z-nota.1). Requires version.'
         type: string
         required: false
       dry-run:
@@ -45,12 +43,7 @@ jobs:
         id: select
         env:
           VERSION: ${{ inputs.version }}
-          REVISION: ${{ inputs.revision }}
         run: |
-          if [ -n "$REVISION" ]; then
-            echo "$REVISION" | grep -P '^[1-9]\d*$' || { echo "::error::Invalid revision '$REVISION'"; exit 1; }
-            [ -n "$VERSION" ] || { echo "::error::revision requires version"; exit 1; }
-          fi
           if [ -n "$VERSION" ]; then
             echo "$VERSION" | grep -P '^\d+\.\d+\.\d+$' || { echo "::error::Invalid version '$VERSION'"; exit 1; }
             versions="[\"$VERSION\"]"
@@ -76,8 +69,6 @@ jobs:
         version: ${{ fromJSON(needs.discover.outputs.versions) }}
     env:
       VERSION: ${{ matrix.version }}
-      NOTA_VERSION: ${{ matrix.version }}-nota${{ inputs.revision && format('.{0}', inputs.revision) || '' }}
-      TAG: is-${{ matrix.version }}-nota${{ inputs.revision && format('.{0}', inputs.revision) || '' }}
       DRY_RUN: ${{ inputs.dry-run || false }}
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -92,9 +83,16 @@ jobs:
           repository: DuendeSoftware/products
           ref: is-${{ matrix.version }}
           path: src
-          # Full (blobless) history: MinVer warns on shallow clones.
-          fetch-depth: 0
-          filter: blob:none
+
+      - name: Pick build number
+        run: |
+          # X.Y.Z.N: next free N for this upstream version (1 for a new release, N+1 for a rebuild).
+          last=$(git ls-remote --tags --refs "https://github.com/${GITHUB_REPOSITORY}.git" "is-$VERSION.*-nota" \
+            | sed -E "s#.*refs/tags/is-${VERSION//./\\.}\.([0-9]+)-nota\$#\1#;t;d" | sort -n | tail -1)
+          NOTA_VERSION="$VERSION.$(( ${last:-0} + 1 ))"
+          echo "NOTA_VERSION=$NOTA_VERSION" >> "$GITHUB_ENV"
+          echo "TAG=is-$NOTA_VERSION-nota" >> "$GITHUB_ENV"
+          echo "Building $NOTA_VERSION"
 
       - name: Apply patches
         id: patch
@@ -132,10 +130,12 @@ jobs:
         working-directory: src/identity-server
         run: |
           for project in src/*/*.csproj; do
-            dotnet pack "$project" -c Release -o "$GITHUB_WORKSPACE/artifacts" -p:BUILD_NUMBER="$GITHUB_RUN_NUMBER"
+            # MinVer only does SemVer (3 parts), so set the 4-part version directly.
+            # AssemblyVersion stays Major.0.0.0, as MinVer sets it upstream.
+            dotnet pack "$project" -c Release -o "$GITHUB_WORKSPACE/artifacts" -p:MinVerSkip=true \
+              -p:Version="$NOTA_VERSION" -p:FileVersion="$NOTA_VERSION" -p:AssemblyVersion="${VERSION%%.*}.0.0.0"
           done
           ls "$GITHUB_WORKSPACE/artifacts"
-          # MinVer must have picked up the -nota tag.
           ls "$GITHUB_WORKSPACE"/artifacts/*."$NOTA_VERSION".nupkg > /dev/null
 
       - uses: actions/upload-artifact@v4
@@ -170,7 +170,8 @@ jobs:
           url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
           if [ -n "$existing" ]; then
-            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "Failed again: $url"
+            # Runs hourly: don't comment on every retry.
+            echo "Already reported in #$existing"
           else
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
               --body "The scheduled -nota build of upstream \`is-$VERSION\` failed (patch conflict, test failure or publish error): $url"
