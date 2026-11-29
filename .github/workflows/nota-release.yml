@@ -104,7 +104,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           if git apply --check -R ../nota/.github/nota/patches/*.patch 2>/dev/null; then
-            echo "::warning::All Nota patches are already part of upstream is-$VERSION; no -nota build needed."
+            echo "::warning::All Nota patches are already part of upstream is-$VERSION; no Nota build needed."
             echo "upstreamed=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
