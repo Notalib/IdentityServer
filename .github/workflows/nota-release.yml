@@ -129,6 +129,10 @@ jobs:
         if: steps.patch.outputs.upstreamed != 'true'
         working-directory: src/identity-server
         run: |
+          # Since 8.1, pack embeds an SBOM made by a local dotnet tool (CycloneDX).
+          if [ -f ../.config/dotnet-tools.json ]; then
+            (cd .. && dotnet tool restore)
+          fi
           for project in src/*/*.csproj; do
             # MinVer only does SemVer (3 parts), so set the 4-part version directly.
             # AssemblyVersion stays Major.0.0.0, as MinVer sets it upstream.
